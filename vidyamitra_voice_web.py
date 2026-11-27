@@ -193,10 +193,9 @@ def query_vidyamitra(
     if not api_key:
         raise ValueError("GEMINI_API_KEY environment variable is missing.")
 
-    client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
+    client = genai.Client(api_key=api_key)
 
     context_header = (
-        f"{SYSTEM_PROMPT}\n\n"
         f"Mode: {mode}\n"
         f"Target Board: {board}\n"
         f"Medium of Instruction: {medium}\n"
@@ -204,46 +203,36 @@ def query_vidyamitra(
         f"Subject/Category: {subject}\n"
     )
 
+    config = types.GenerateContentConfig(
+        system_instruction=SYSTEM_PROMPT,
+        tools=[{"google_search": {}}],
+    )
+
     if audio_bytes:
         audio_prompt = (
             f"{context_header}"
             "Listen carefully to the student's or teacher's spoken question/request in the audio clip. "
             "First show a brief line: **Heard Question:** <transcribed question>, then give the complete "
-            "helpful response following all rules above."
+            "helpful response following all rules."
             + (f" Additional typed note: {user_query}" if user_query.strip() else "")
         )
-        audio_resp = client.models.generate_content(
+        response = client.models.generate_content(
             model="gemini-2.5-flash",
             contents=[
                 types.Part.from_bytes(data=audio_bytes, mime_type=audio_mime),
                 audio_prompt,
             ],
+            config=config,
         )
-        understood_request = audio_resp.text or ""
-        if mode == "Generate Worksheet / Question Paper":
-            ag_resp = client.interactions.create(
-                agent="antigravity-preview-09-2026",
-                input=f"{context_header}Spoken/Transcribed Request:\n{understood_request}",
-                tools=[
-                    {"type": "google_search"},
-                    {"type": "url_context"},
-                    {"type": "code_execution"},
-                ],
-            )
-            return ag_resp.output[-1].text if ag_resp.output else understood_request
-        return understood_request
+        return response.text or "No response returned."
 
     full_prompt = f"{context_header}User Request: {user_query}"
-    response = client.interactions.create(
-        agent="antigravity-preview-09-2026",
-        input=full_prompt,
-        tools=[
-            {"type": "google_search"},
-            {"type": "url_context"},
-            {"type": "code_execution"},
-        ],
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=full_prompt,
+        config=config,
     )
-    return response.output[-1].text if response.output else "No response returned."
+    return response.text or "No response returned."
 
 
 st.markdown(
